@@ -1,0 +1,44 @@
+name: Publish Nexfy CRM Image
+
+on:
+  workflow_dispatch: {}
+  push:
+    paths:
+      - ".github/workflows/publish-crm-image.yml"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push public GHCR image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/dist-overlay
+          cd work
+          gh release download build-medscale -R clandestininho/NEXFY -p next-dist.tar.gz
+          tar -xzf next-dist.tar.gz -C dist-overlay
+          cat << 'EOF' > Dockerfile.overlay
+          FROM ghcr.io/melgarafael/deskcommcrm:1.78.0
+          LABEL org.opencontainers.image.source="https://github.com/clandestininho/NEXFY"
+          USER root
+          RUN rm -rf /app/.next/server /app/.next/static
+          COPY --chown=nextjs:nodejs dist-overlay/.next /app/.next
+          COPY --chown=nextjs:nodejs dist-overlay/server.js /app/server.js
+          ENV APP_VERSION=medscale-20261130
+          USER nextjs
+          EOF
+          docker build -f Dockerfile.overlay -t ghcr.io/clandestininho/nexfy-crm:medscale .
+          docker push ghcr.io/clandestininho/nexfy-crm:medscale
